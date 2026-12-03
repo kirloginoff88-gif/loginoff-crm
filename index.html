@@ -43,12 +43,6 @@ const content = document.querySelector('#modal-content');
 const tabs = document.querySelectorAll('[data-tab]');
 const storageKey = 'na-svyazi-demo-v1';
 const stages = ['Новая заявка','В работе','Постоянный клиент'];
-const reasons = ['После визита','Уточнить запись','Освободилось окно'];
-const templates = [
-  'Привет, {имя}! Как всё после визита? Если хочешь, подберу время на следующую запись.',
-  'Привет, {имя}! Ты интересовалась записью. Подсказать, какие есть варианты?',
-  'Привет, {имя}! У меня освободилось окошко. Если актуально, пришлю время.'
-];
 const escape = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 function localDay(offset = 0) {
   const day = new Date();
@@ -59,15 +53,18 @@ function displayDate(day) {
   return day ? day.split('-').reverse().join('.') : 'Без даты';
 }
 const demo = [
-  {id:'anna',name:'Анна',contact:'',stage:stages[2],reason:reasons[0],follow:localDay(-1),note:'Маникюр с покрытием. Предпочитает утренние визиты.',history:['Визит: маникюр с покрытием']},
-  {id:'maria',name:'Мария',contact:'',stage:stages[1],reason:reasons[1],follow:localDay(),note:'Спрашивала про запись на этой неделе.',history:['Уточнила стоимость услуги']},
-  {id:'olga',name:'Ольга',contact:'',stage:stages[2],reason:reasons[2],follow:localDay(2),note:'Просила сообщить, если освободится время.',history:[]}
+  {id:'anna',name:'Анна',contact:'',stage:stages[2],follow:localDay(-1),note:'Маникюр с покрытием. Предпочитает утренние визиты.',history:['Визит: маникюр с покрытием']},
+  {id:'maria',name:'Мария',contact:'',stage:stages[1],follow:localDay(),note:'Спрашивала про запись на этой неделе.',history:['Уточнила стоимость услуги']},
+  {id:'olga',name:'Ольга',contact:'',stage:stages[2],follow:localDay(2),note:'Просила сообщить, если освободится время.',history:[]}
 ];
 let clients;
 try { clients = JSON.parse(localStorage.getItem(storageKey)) ?? demo; } catch { clients = demo; }
 let active = 'today';
 let selected = null;
 let search = '';
+let clientSort = 'recent';
+let clientStage = '';
+const clientSorts = {recent:'Последние добавленные',name:'Имя, А–Я',reverse:'Имя, Я–А',follow:'Ближайший контакт',stage:'По статусу'};
 let archivedOnly = false;
 function save() {
   try { localStorage.setItem(storageKey,JSON.stringify(clients)); return true; } catch { return false; }
@@ -77,7 +74,7 @@ function notify(text) {
 }
 const addButton = '<button class="primary" data-add>Добавить клиента</button>';
 function clientCard(client) {
-  return `<article class="card row"><div><h3>${escape(client.name)} <span class="badge">${escape(client.stage)}</span></h3><p>${escape(client.reason)} · ${displayDate(client.follow)}</p><p class="sub">${escape(client.note)}</p></div><div class="actions"><button data-client="${client.id}">Карточка</button>${client.archived?'':`<button data-template="${client.id}">Подготовить сообщение</button>`}</div></article>`;
+  return `<article class="card row"><div><h3>${escape(client.name)} <span class="badge">${escape(client.stage)}</span></h3><p>${client.follow ? 'Связаться · '+displayDate(client.follow) : 'Контакт не запланирован'}</p><p class="sub">${escape(client.note)}</p></div><div class="actions"><button data-client="${client.id}">Карточка</button>${client.archived?'':`<button data-template="${client.id}">Написать</button>`}</div></article>`;
 }
 function show(tab) {
   active = tab;
@@ -91,7 +88,7 @@ function show(tab) {
     view.innerHTML = `<section class="hero"><p>${escape(config.brand)}</p><h1>Кому написать сегодня</h1><p>Клиентов к контакту · ${due.length} · ${displayDate(localDay())}</p></section><div class="actions">${addButton}<button data-go="intake">Показать форму заявки</button></div>${due.map(clientCard).join('') || '<p class="card">На сегодня всё. Новую дату контакта можно поставить в карточке клиента.</p>'}`;
   }
   if (tab==='clients') {
-    view.innerHTML = `<section class="hero"><h1>Клиенты</h1><p>Активных клиентов · ${clients.filter(client=>!client.archived).length}</p></section><div class="actions">${addButton}<button data-import>Импорт</button><button data-export>Выгрузить CSV</button></div><label>Поиск по имени или контакту<input id="search" value="${escape(search)}" type="search"></label><label><input id="archived" type="checkbox" ${archivedOnly?'checked':''}>Показать архив</label><div id="results"></div>`;
+    view.innerHTML = `<section class="hero"><h1>Клиенты</h1><p>Активных клиентов · ${clients.filter(client=>!client.archived).length}</p></section><div class="actions">${addButton}<button data-import>Импорт</button><button data-export>Выгрузить CSV</button></div><label>Поиск по имени или контакту<input id="search" value="${escape(search)}" type="search"></label><div class="grid"><label>Сортировка<select id="client-sort">${Object.entries(clientSorts).map(([key,label])=>`<option value="${key}" ${key===clientSort?'selected':''}>${label}</option>`).join('')}</select></label><label>Статус<select id="client-stage"><option value="">Все статусы</option>${options(stages,clientStage)}</select></label></div><label><input id="archived" type="checkbox" ${archivedOnly?'checked':''}>Показать архив</label><div id="results"></div>`;
     filterClients();
   }
   if (tab==='intake') {
@@ -100,7 +97,18 @@ function show(tab) {
 }
 function filterClients() {
   const query = search.trim().toLocaleLowerCase('ru');
-  view.querySelector('#results').innerHTML = clients.filter(client=>Boolean(client.archived)===archivedOnly && [client.name,client.contact].some(value=>value.toLocaleLowerCase('ru').includes(query))).map(clientCard).join('') || '<p class="card">Клиенты не найдены.</p>';
+  const filtered = clients.filter(client => Boolean(client.archived)===archivedOnly &&
+    (!clientStage || client.stage===clientStage) &&
+    [client.name,client.contact].some(value=>value.toLocaleLowerCase('ru').includes(query)));
+  const byName = (a,b) => a.name.localeCompare(b.name,'ru');
+  const order = {
+    name:byName,
+    reverse:(a,b)=>byName(b,a),
+    follow:(a,b)=>(a.follow || '9999').localeCompare(b.follow || '9999') || byName(a,b),
+    stage:(a,b)=>stages.indexOf(a.stage)-stages.indexOf(b.stage) || byName(a,b)
+  };
+  if (order[clientSort]) filtered.sort(order[clientSort]);
+  view.querySelector('#results').innerHTML = filtered.map(clientCard).join('') || '<p class="card">Клиенты не найдены.</p>';
 }
 const options = (values,current)=>values.map(value=>`<option ${value===current?'selected':''}>${value}</option>`).join('');
 const closeButton = '<button type="button" data-close>Закрыть</button>';
@@ -109,18 +117,30 @@ function clientDialog(client) {
   content.innerHTML = `<h2>${client ? 'Карточка клиента' : 'Новый клиент'}</h2><form id="client-form">
     <div class="grid"><label>Имя<input name="name" maxlength="80" required value="${escape(client?.name)}"></label><label>Телефон или Telegram<input name="contact" maxlength="100" value="${escape(client?.contact)}"></label></div>
     <div class="grid"><label>Статус<select name="stage">${options(stages,client?.stage)}</select></label><label>Следующий контакт<input type="date" name="follow" value="${client ? client.follow : localDay()}"></label></div>
-    <label>Повод написать<select name="reason">${options(reasons,client?.reason ?? reasons[1])}</select></label><label>Заметка<textarea name="note" maxlength="500">${escape(client?.note)}</textarea></label>
+    <label>Заметка<textarea name="note" maxlength="500">${escape(client?.note)}</textarea></label>
     ${client ? `<p class="sub">Telegram · ${client.connected ? 'бот подключён в демо' : 'бот ещё не подключён'} · ${client.subscribed ? 'есть подписка' : 'без подписки'}</p><h3>История</h3><ul class="history">${client.history.map(item=>`<li>${escape(item)}</li>`).join('') || '<li>Записей пока нет</li>'}</ul><label>Новая запись о визите или заказе<input name="entry" maxlength="180"></label>` : ''}
-    <div class="actions"><button class="primary">Сохранить</button>${client?`<button type="button" data-archive>${client.archived?'Вернуть из архива':'В архив'}</button>`:''}${closeButton}</div></form>`;
+    <div class="actions"><button class="primary">Сохранить</button>${client && !client.archived ? '<button type="button" data-open-draft>Написать</button>' : ''}${client?`<button type="button" data-archive>${client.archived?'Вернуть из архива':'В архив'}</button>`:''}${closeButton}</div></form>`;
   modal.showModal();
+}
+function telegramDestination(contact) {
+  const username = /^(?:@|https:\/\/t\.me\/)([A-Za-z0-9_]{5,32})\/?$/.exec(contact);
+  if (username) return username[1];
+  if (!/^\+?[\d\s()-]+$/.test(contact)) return '';
+  const digits=contact.replace(/\D/g,'');
+  if (digits.length===11 && digits.startsWith('8') && !contact.startsWith('+')) return '+7'+digits.slice(1);
+  return /^\d{7,15}$/.test(digits) && (contact.startsWith('+') || /^7\d{10}$/.test(digits)) ? '+'+digits : '';
 }
 function templateDialog(client) {
   selected = client.id;
-  const text = templates[reasons.indexOf(client.reason)] ?? templates[0];
-  const username = /^@([A-Za-z0-9_]{5,32})$/.exec(client.contact);
-  content.innerHTML = `<h2>Сообщение для ${escape(client.name)}</h2><p class="sub">${client.connected ? 'В демо можно проверить отправку через бота.' : 'Бот ещё не подключён. Можно скопировать текст для ручной отправки.'}</p><label>Текст сообщения<textarea id="draft">${escape(personalize(text,client))}</textarea></label><label>Следующий контакт после отправки<input id="next-contact" type="date" value="${localDay(config.days)}"></label><div class="actions"><button type="button" data-copy>Скопировать текст</button>${username?`<a href="https://t.me/${username[1]}" target="_blank" rel="noopener">Открыть Telegram</a>`:''}${client.connected?'<button class="primary" type="button" data-send-demo>Демо-отправка</button>':''}<button type="button" data-sent>Отметить контакт</button>${closeButton}</div><p id="copy-status" role="status"></p>`;
-  modal.showModal();
+  const destination = telegramDestination(client.contact);
+  content.innerHTML = `<h2>Сообщение для ${escape(client.name)}</h2>
+    <p class="sub">${destination ? 'Откройте черновик в личном чате. Для отправки позже удерживайте кнопку отправки в Telegram и выберите «Отправить позже».' : 'Добавьте @username или телефон с кодом страны в карточку, чтобы открыть личный чат. Текст также можно скопировать.'}</p>
+    <label>Текст сообщения<textarea id="draft" maxlength="4000">${escape('Здравствуйте, '+client.name+'! ')}</textarea></label>
+    <label>Следующий контакт<input id="next-contact" type="date" value="${localDay(config.days)}"></label>
+    <div class="actions">${destination?'<button class="primary" type="button" data-telegram>Открыть черновик в Telegram</button>':''}<button type="button" data-copy>Скопировать текст</button><button type="button" data-sent>Отметить контакт</button>${closeButton}</div><p id="copy-status" role="status"></p>`;
+  if (!modal.open) modal.showModal();
 }
+
 tabs.forEach(button=>button.onclick=()=>{notify('');show(button.dataset.tab);});
 view.oninput = event=>{if(event.target.id==='search'){search=event.target.value;filterClients();}};
 view.onclick = event=>{
@@ -136,7 +156,7 @@ view.onsubmit = event=>{
   event.preventDefault();
   const {subscribe,...data} = Object.fromEntries(new FormData(event.target));
   if (!data.name.trim() || !data.contact.trim() || !data.note.trim()) { notify('Заполните имя, контакт и услугу.');return; }
-  clients.unshift({...data,name:data.name.trim(),contact:data.contact.trim(),id:crypto.randomUUID(),stage:stages[0],reason:reasons[1],follow:localDay(),history:['Поступила заявка из демо-формы'],connected:true,subscribed:subscribe==='on'});
+  clients.unshift({...data,name:data.name.trim(),contact:data.contact.trim(),id:crypto.randomUUID(),stage:stages[0],follow:localDay(),history:['Поступила заявка из демо-формы'],connected:true,subscribed:subscribe==='on'});
   save();show('today');notify('Заявка добавлена в список «Сегодня».');
 };
 content.onsubmit = event=>{
@@ -262,14 +282,14 @@ function importRows(raw) {
     const key = normalize(contact);
     if (seen.has(key)) { duplicates++; return; }
     seen.add(key);
-    records.push({id:crypto.randomUUID(), name, contact, stage:stages[1], reason:reasons[1], follow:'', note:'',
+    records.push({id:crypto.randomUUID(), name, contact, stage:stages[1], follow:'', note:'',
       history:['Добавлен из списка'], connected:false, subscribed:false});
   });
   return {records, duplicates, invalid};
 }
 function clientCsv() {
-  const columns = ['Имя','Контакт','Статус','Повод написать','Следующий контакт','Заметка','Архив','История'];
-  const records = clients.map(client => [client.name,client.contact,client.stage,client.reason,client.follow,client.note,client.archived?'Да':'Нет',client.history.join('\n')]);
+  const columns = ['Имя','Контакт','Статус','Следующий контакт','Заметка','Архив','История'];
+  const records = clients.map(client => [client.name,client.contact,client.stage,client.follow,client.note,client.archived?'Да':'Нет',client.history.join('\n')]);
   const cell = value => {
     const text = String(value ?? '');
     const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
@@ -298,6 +318,11 @@ view.oninput = event => {
 };
 view.onchange = event => {
   if (event.target.form?.id === 'campaign') previewCampaign();
+  if (event.target.id === 'client-sort' || event.target.id === 'client-stage') {
+    if (event.target.id === 'client-sort') clientSort = event.target.value;
+    else clientStage = event.target.value;
+    filterClients();
+  }
   if (event.target.id === 'archived') {
     archivedOnly = event.target.checked;
     filterClients();
@@ -381,19 +406,22 @@ content.onclick = event => {
     notify(client.archived ? 'Клиент перенесён в архив.' : 'Клиент возвращён в активную базу.');
     return;
   }
-  if (!event.target.closest('[data-send-demo]')) return handleContentClick(event);
-  const client = clients.find(item => item.id === selected);
-  const draft = content.querySelector('#draft').value.trim();
-  if (!client?.connected || !draft) {
-    content.querySelector('#copy-status').textContent = 'Для демо-отправки нужен текст и подключённый бот.';
+  if (event.target.closest('[data-open-draft]')) {
+    templateDialog(clients.find(client => client.id === selected));
     return;
   }
-  client.follow = content.querySelector('#next-contact').value;
-  client.history.unshift(displayDate(localDay()) + ' · Демо-отправка: ' + draft);
-  save();
-  modal.close();
-  show(active);
-  notify('Демо-отправка добавлена в историю.');
+  if (event.target.closest('[data-telegram]')) {
+    const client = clients.find(item=>item.id===selected);
+    const destination = telegramDestination(client.contact);
+    if (!destination) return;
+    const url = new URL('https://t.me/'+destination);
+    url.searchParams.set('text',content.querySelector('#draft').value);
+    const telegram = window.Telegram?.WebApp;
+    if (telegram?.initData && telegram.openTelegramLink) telegram.openTelegramLink(url.href);
+    else window.open(url.href,'_blank','noopener');
+    return;
+  }
+  return handleContentClick(event);
 };
 show('today');
 if (window.Telegram?.WebApp?.initData) { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }
